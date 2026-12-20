@@ -9,6 +9,17 @@ const id = name.slice(0, -3);
 // character the three patterns name is ASCII, and \b without the u flag is
 // ASCII-only, so this is byte-identical to decoding as UTF-8 while keeping
 // the string one-byte (faster regex passes, exact bytes back out).
+// Character-class lookup tables, built once: table[c] is 1 exactly when
+// the byte c is in the class. Indexing beats re-testing ranges per byte.
+const LETTER = new Uint8Array(256);
+const LOCAL = new Uint8Array(256);
+const DOMAIN = new Uint8Array(256);
+for (let c = 0; c < 256; c++) {
+  LETTER[c] = isLetter(c) ? 1 : 0;
+  LOCAL[c] = isLocal(c) ? 1 : 0;
+  DOMAIN[c] = isDomain(c) ? 1 : 0;
+}
+
 let text = readFileSync(inDir + '/' + name, 'latin1');
 text = text.replace(/(?:sk|pk|mfk)_[A-Za-z0-9_-]{12,}/g, '[KEY]');
 text = redactEmails(text);
@@ -34,15 +45,15 @@ function redactEmails(s) {
   let pos = 0;
   while (at >= 0) {
     let start = at;
-    while (start > pos && isLocal(s.charCodeAt(start - 1))) start--;
+    while (start > pos && LOCAL[s.charCodeAt(start - 1)]) start--;
     let i = at + 1;
     let dot = -1;
-    while (i < s.length && isDomain(s.charCodeAt(i))) {
+    while (i < s.length && DOMAIN[s.charCodeAt(i)]) {
       if (
         s.charCodeAt(i) === 46 && // '.'
         i > at + 1 &&
-        isLetter(s.charCodeAt(i + 1)) &&
-        isLetter(s.charCodeAt(i + 2))
+        LETTER[s.charCodeAt(i + 1)] &&
+        LETTER[s.charCodeAt(i + 2)]
       ) {
         dot = i;
       }
@@ -50,7 +61,7 @@ function redactEmails(s) {
     }
     if (start < at && dot >= 0) {
       let end = dot + 1;
-      while (end < s.length && isLetter(s.charCodeAt(end))) end++;
+      while (end < s.length && LETTER[s.charCodeAt(end)]) end++;
       parts.push(s.slice(pos, start), '[EMAIL]');
       pos = end;
       at = s.indexOf('@', pos);
